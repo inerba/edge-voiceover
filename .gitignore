@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+voiceover/
+*.wav
+*.mp4

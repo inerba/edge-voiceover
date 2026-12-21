@@ -1,0 +1,13 @@
+# Una battuta per riga: "Nome: testo". Le righe con # sono commenti.
+# Voce per personaggio (facoltativo; senza, la skill assegna le voci italiane in ordine):
+[voice Paziente = it-IT-DiegoNeural, pitch=-2Hz]
+[voice Istruttrice = it-IT-IsabellaNeural, rate=+6%]
+
+Paziente: Ahia! Oddio... perché mi fa male la schiena?
+Istruttrice: Analisi completata. Sei in piedi da quattro ore e diciassette minuti.
+Paziente: Vorrei sedermi... ma non so come si fa.
+[pausa 0.8]
+Istruttrice: Nessun problema. Procedura di seduta assistita, versione uno punto zero.
+# [at 22] fissa l'inizio della battuta successiva a 22 secondi dall'inizio dell'audio
+[at 22]
+Istruttrice: Fase uno: individua una sedia. Nessun gatto sopra.
