@@ -24,12 +24,15 @@ Servono:
 
 ## Uso
 
-Con la skill installata, basta chiedere all'agente, per esempio: *"aggiungi un voice over in italiano a questo video"* oppure *"fai un dialogo tra due personaggi e montalo sul video"*.
+Con la skill installata, basta chiedere all'agente, per esempio: *"aggiungi un voice over in italiano a questo video"* oppure *"fai un dialogo tra due personaggi e montalo sul video"*. Se non hai già indicato le voci, l'agente ti apre una pagina con l'anteprima di ogni voce: ascolti, copi il nome di quelle che ti piacciono e glielo dici.
 
 Lo script funziona anche da solo:
 
 ```bash
-# voci disponibili per una lingua
+# ascolta tutte le voci gratuite di una lingua e scegli (apre una pagina nel browser)
+uv run skills/edge-voiceover/scripts/voiceover.py preview --lang it --open
+
+# solo l'elenco delle voci
 uv run skills/edge-voiceover/scripts/voiceover.py voices --lang it
 
 # copione -> voice.wav + timeline.json + captions.srt
@@ -56,7 +59,7 @@ Istruttrice: Fase uno: individua una sedia.
 
 ## Limiti
 
-- In italiano ci sono due voci: Isabella (femminile) e Diego (maschile). Per un terzo personaggio si può cambiare `pitch` e `rate` di una delle due, o usare una voce "Multilingual".
+- Il servizio gratuito di Edge offre solo una parte delle voci Microsoft. La Voice Gallery di Azure mostra anche voci a pagamento che qui non funzionano: per scegliere usate `preview`, che fa sentire solo le voci davvero disponibili. In italiano sono 8: Isabella e Diego, più 6 voci *Multilingual* che leggono anche l'italiano, a volte con un leggero accento. Per altri personaggi si può anche cambiare `pitch` e `rate` di una voce.
 - edge-tts è un client non ufficiale del servizio di lettura ad alta voce di Edge: può smettere di funzionare se Microsoft cambia il servizio (di solito basta aggiornare edge-tts). Per usi commerciali, verificate voi le condizioni d'uso di Microsoft.
 
 ## Licenza

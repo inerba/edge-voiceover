@@ -10,11 +10,12 @@ description: Free neural voiceover (Microsoft Edge voices via edge-tts, no API k
 ## Steps
 
 1. **Check the tools.** Run `ffmpeg -version` and `uv --version`. With `uv`, call the script as `uv run <skill-dir>/scripts/voiceover.py ...`: it installs `edge-tts` on its own. Without `uv`, create a virtual environment and `pip install edge-tts` in it (a system-wide pip install can be refused). Done when `voiceover.py voices --lang it` prints a list of voices.
-2. **Write the script** as a `.txt` file in the format below, one spoken line per row, in the language of the video. Ask the user for the text only when they have not given it or asked you to write it. Done when every line has a speaker and every speaker has a voice (or the default pool covers them).
-3. **Synthesize:** `voiceover.py make script.txt --out-dir voiceover`. Add `--js` when an HTML/JS animation will read the timings. Done when the command prints `voice.wav` and its duration with no warnings; an `overlaps the previous line` warning means an `[at]` mark is too early: move it or shorten the line before it.
-4. **Sync, when you build the video yourself.** Drive every visual beat from `voiceover/timeline.json` (or `timeline.js`): `lines[].start/end` for scenes, `lines[].words[].s` to hit a beat on a specific word. Never hard-code times read off the audio; regenerate and re-read the timeline after any text change.
-5. **Lay it on the video:** `voiceover.py mux --video in.mp4 --voice voiceover/voice.wav --out out.mp4`, adding `--subs voiceover/captions.srt` for subtitles. Use `--offset` to start the voice later, `--extend` when the voice outlasts the video, `--music` for a background bed.
-6. **Verify** before handing over: duration with `ffprobe`, loudness with `ffmpeg -i out.mp4 -af ebur128=framelog=quiet -f null -` (target about -14 LUFS), and one or two frames extracted with `ffmpeg -ss <t> -i out.mp4 -frames:v 1 frame.png` when subtitles are burned in. Tell the user what you could not check, such as listening to the result.
+2. **Let the user pick the voices**, unless they already named them. Run `voiceover.py preview --lang <lang> --open`: it records the same sample sentence with every free voice of that language, multilingual voices included, and opens a page where the user listens and copies the names they like. Give the user the path of the page's `index.html` too, then wait for their choice. Done when every speaker has a voice the user chose, or the user told you to choose.
+3. **Write the script** as a `.txt` file in the format below, one spoken line per row, in the language of the video, with a `[voice ...]` row for each chosen voice. Ask the user for the text only when they have not given it or asked you to write it. Done when every line has a speaker and every speaker has a voice.
+4. **Synthesize:** `voiceover.py make script.txt --out-dir voiceover`. Add `--js` when an HTML/JS animation will read the timings. Done when the command prints `voice.wav` and its duration with no warnings; an `overlaps the previous line` warning means an `[at]` mark is too early: move it or shorten the line before it.
+5. **Sync, when you build the video yourself.** Drive every visual beat from `voiceover/timeline.json` (or `timeline.js`): `lines[].start/end` for scenes, `lines[].words[].s` to hit a beat on a specific word. Never hard-code times read off the audio; regenerate and re-read the timeline after any text change.
+6. **Lay it on the video:** `voiceover.py mux --video in.mp4 --voice voiceover/voice.wav --out out.mp4`, adding `--subs voiceover/captions.srt` for subtitles. Use `--offset` to start the voice later, `--extend` when the voice outlasts the video, `--music` for a background bed.
+7. **Verify** before handing over: duration with `ffprobe`, loudness with `ffmpeg -i out.mp4 -af ebur128=framelog=quiet -f null -` (target about -14 LUFS), and one or two frames extracted with `ffmpeg -ss <t> -i out.mp4 -frames:v 1 frame.png` when subtitles are burned in. Tell the user what you could not check, such as listening to the result.
 
 ## Script format
 
@@ -41,7 +42,8 @@ Anna: E qui arriva la parte importante.
 ## Voices
 
 - Speakers without a voice get one from the `--lang` pool (default `it`: Isabella, then Diego). `it`, `en`, `es`, `fr`, `de`, `pt` have pools; for any other language, map every speaker with `--voice`.
-- Only two Italian voices exist: `it-IT-IsabellaNeural` (female) and `it-IT-DiegoNeural` (male). For a third Italian character, reuse one with a different `pitch` and `rate`, or use a multilingual voice from `voices` reading Italian text.
+- The free Edge service offers a subset of Microsoft's voices: the Azure Voice Gallery also shows paid voices that fail here, so send the user to `preview`, never to that gallery. For Italian it has two native voices, `it-IT-IsabellaNeural` (female) and `it-IT-DiegoNeural` (male), plus the *Multilingual* voices (e.g. `en-US-AvaMultilingualNeural`), which read any language with a possible slight accent. A further character can also reuse a voice with a different `pitch` and `rate`.
+- `voices --lang <lang>` lists the native voices of a language followed by the multilingual ones; `--no-multilingual` drops the latter.
 - Punctuation shapes delivery: `...` gives a hesitation, `!` and `?` change the intonation. Numbers read better written as words ("quattro ore") when the exact pronunciation matters.
 
 ## Outputs of `make`

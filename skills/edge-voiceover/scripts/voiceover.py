@@ -6,7 +6,8 @@
 
 Commands
   voices  list the available voices (filter with --lang)
-  make    script (.txt or .json) -> voice.wav + timeline.json + captions.srt
+  preview one audio sample per voice + an HTML page to listen and pick
+  make   script (.txt or .json) -> voice.wav + timeline.json + captions.srt
   mux     put voice.wav on a video: duck or mute the original audio, add music,
           soft or burned-in subtitles, loudness -14 LUFS
 
@@ -248,13 +249,143 @@ def srt_time(t):
 
 # ------------------------------------------------------------------ commands
 
+def select_voices(edge_tts, lang, multilingual=True):
+    """Voices whose locale starts with `lang`, then (if asked) the multilingual ones,
+    which read any language. Returns [(voice_dict, is_multilingual)]."""
+    voices = sorted(asyncio.run(edge_tts.list_voices()), key=lambda v: v["ShortName"])
+    if not lang:
+        return [(v, "Multilingual" in v["ShortName"]) for v in voices]
+    native = [(v, False) for v in voices if v["Locale"].lower().startswith(lang.lower())]
+    names = {v["ShortName"] for v, _ in native}
+    multi = [(v, True) for v in voices if multilingual and "Multilingual" in v["ShortName"] and v["ShortName"] not in names]
+    return native + multi
+
+
+def personalities(v):
+    return ", ".join(v.get("VoiceTag", {}).get("VoicePersonalities", []))
+
+
 def cmd_voices(args):
     edge_tts = import_edge_tts()
-    voices = asyncio.run(edge_tts.list_voices())
-    for v in sorted(voices, key=lambda v: v["ShortName"]):
-        if args.lang and not v["Locale"].lower().startswith(args.lang.lower()):
+    for v, multi in select_voices(edge_tts, args.lang, not args.no_multilingual):
+        tag = "  (multilingual)" if multi and args.lang else ""
+        print(f"{v['ShortName']:<40} {v['Gender']:<7} {personalities(v)}{tag}")
+
+
+SAMPLES = {
+    "it": "Ciao! Questa è un'anteprima della mia voce. Posso leggere il tuo copione, raccontare una storia "
+          "o fare la parte di un personaggio. Ti piace come suono?",
+    "en": "Hi! This is a preview of my voice. I can read your script, tell a story or play a character. "
+          "Do you like how I sound?",
+    "es": "¡Hola! Esta es una muestra de mi voz. Puedo leer tu guion, contar una historia o hacer de personaje. "
+          "¿Te gusta cómo sueno?",
+    "fr": "Bonjour ! Voici un aperçu de ma voix. Je peux lire ton texte, raconter une histoire ou jouer un "
+          "personnage. Tu aimes ma voix ?",
+    "de": "Hallo! Das ist eine Hörprobe meiner Stimme. Ich kann dein Skript vorlesen, eine Geschichte erzählen "
+          "oder eine Figur spielen. Gefällt dir, wie ich klinge?",
+    "pt": "Olá! Esta é uma amostra da minha voz. Posso ler o seu roteiro, contar uma história ou fazer um "
+          "personagem. Gostou de como eu soo?",
+}
+
+PREVIEW_HTML = """<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Anteprima voci · __LANG__</title>
+<style>
+ body{font:16px/1.45 system-ui,"Segoe UI",sans-serif;margin:0;background:#0b1730;color:#e8f1ff}
+ header{padding:28px 32px 8px}h1{margin:0 0 6px;font-size:26px}
+ header p{margin:4px 0;color:#9fb6d8;max-width:820px}
+ .sample{font-style:italic;color:#cfe0ff}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;padding:18px 32px 40px}
+ .card{background:#122447;border:1px solid #22406f;border-radius:12px;padding:14px 16px}
+ .name{font-weight:700;font-size:17px;word-break:break-all}
+ .meta{color:#9fb6d8;font-size:13px;margin:2px 0 10px}
+ .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.5px;padding:2px 7px;border-radius:9px;
+      margin-left:6px;vertical-align:2px;background:#2b4f86;color:#bfe0ff}
+ .tag.m{background:#5a3d10;color:#ffd58a}
+ audio{width:100%;height:36px}
+ button{margin-top:8px;background:#49deff;color:#04122a;border:0;border-radius:8px;padding:7px 12px;
+        font-weight:700;cursor:pointer}
+ button.ok{background:#5cf29a}
+ h2{padding:8px 32px 0;margin:0;font-size:18px;color:#ffd458}
+</style></head><body>
+<header><h1>Anteprima voci · __LANG__</h1>
+<p>Ascolta le voci e scegli quelle che ti piacciono. Per usarne una, copia il suo nome e dillo all'agente
+(o incolla la riga <code>[voice ...]</code> nel copione).</p>
+<p>Le voci <b>multilingue</b> leggono anche questa lingua, ma possono avere un leggero accento.</p>
+<p class="sample">Testo di prova: “__TEXT__”</p></header>
+__SECTIONS__
+<script>
+function copy(btn, txt){navigator.clipboard.writeText(txt).then(()=>{btn.textContent='Copiato ✓';btn.classList.add('ok');
+ setTimeout(()=>{btn.textContent='Copia nome';btn.classList.remove('ok')},1500)})}
+document.addEventListener('play',e=>{document.querySelectorAll('audio').forEach(a=>{if(a!==e.target)a.pause()})},true);
+</script></body></html>"""
+
+
+def html_escape(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def cmd_preview(args):
+    edge_tts = import_edge_tts()
+    lang = (args.lang or "it").lower()
+    text = args.text or SAMPLES.get(lang.split("-")[0], SAMPLES["en"])
+    chosen = select_voices(edge_tts, lang, not args.no_multilingual)
+    if not chosen:
+        die(f"no voices for '{lang}'. Run `voiceover.py voices` to see every locale.")
+    out = args.out_dir
+    os.makedirs(os.path.join(out, "audio"), exist_ok=True)
+
+    async def one(v, sem):
+        name = v["ShortName"]
+        mp3 = os.path.join(out, "audio", f"{name}.mp3")
+        if os.path.exists(mp3) and os.path.getsize(mp3) > 512 and not args.text:
+            return True
+        async with sem:
+            for _ in range(4):
+                try:
+                    await edge_tts.Communicate(text, voice=name).save(mp3)
+                    if os.path.getsize(mp3) > 512:
+                        return True
+                except Exception:
+                    await asyncio.sleep(1)
+        return False
+
+    async def run_all():
+        sem = asyncio.Semaphore(4)
+        return await asyncio.gather(*(one(v, sem) for v, _ in chosen))
+
+    ok = asyncio.run(run_all())
+    sections = {False: [], True: []}
+    for (v, multi), good in zip(chosen, ok):
+        if not good:
+            print(f"warning: no sample for {v['ShortName']}", file=sys.stderr)
             continue
-        print(f"{v['ShortName']:<40} {v['Gender']:<7} {', '.join(v.get('VoiceTag', {}).get('VoicePersonalities', []))}")
+        name = html_escape(v["ShortName"])
+        gender = {"Female": "donna", "Male": "uomo"}.get(v["Gender"], v["Gender"])
+        tag = '<span class="tag m">MULTILINGUE</span>' if multi else f'<span class="tag">{html_escape(v["Locale"])}</span>'
+        sections[multi].append(
+            f'<div class="card"><div class="name">{name}{tag}</div>'
+            f'<div class="meta">{gender} · {html_escape(personalities(v)) or "—"}</div>'
+            f'<audio controls preload="none" src="audio/{name}.mp3"></audio>'
+            f'<button onclick="copy(this,\'{name}\')">Copia nome</button></div>')
+    parts = []
+    if sections[False]:
+        parts.append(f'<h2>Voci native ({len(sections[False])})</h2><div class="grid">{"".join(sections[False])}</div>')
+    if sections[True]:
+        parts.append(f'<h2>Voci multilingue ({len(sections[True])})</h2><div class="grid">{"".join(sections[True])}</div>')
+    page = (PREVIEW_HTML.replace("__LANG__", html_escape(lang)).replace("__TEXT__", html_escape(text))
+            .replace("__SECTIONS__", "".join(parts)))
+    index = os.path.abspath(os.path.join(out, "index.html"))
+    with open(index, "w", encoding="utf-8", newline="\n") as f:
+        f.write(page)
+    print(f"{sum(ok)} voices -> {index}")
+    if args.open:
+        import webbrowser
+        webbrowser.open(pathlib_uri(index))
+
+
+def pathlib_uri(path):
+    from pathlib import Path
+    return Path(path).as_uri()
 
 
 def cmd_make(args):
@@ -415,7 +546,16 @@ def main():
 
     v = sub.add_parser("voices", help="list voices")
     v.add_argument("--lang", default=None, help="locale prefix, e.g. it, en-US")
+    v.add_argument("--no-multilingual", action="store_true", help="with --lang, hide the multilingual voices")
     v.set_defaults(fn=cmd_voices)
+
+    pv = sub.add_parser("preview", help="sample every voice of a language and build an HTML page to listen and pick")
+    pv.add_argument("--lang", default="it", help="locale prefix, e.g. it, en-US (default it)")
+    pv.add_argument("--text", help="sample sentence (default: a short line in the chosen language)")
+    pv.add_argument("--out-dir", default="voice-preview")
+    pv.add_argument("--no-multilingual", action="store_true", help="only the voices native to --lang")
+    pv.add_argument("--open", action="store_true", help="open the page in the default browser")
+    pv.set_defaults(fn=cmd_preview)
 
     m = sub.add_parser("make", help="synthesize a script into voice.wav + timeline.json + captions.srt")
     m.add_argument("script", help=".txt (\"Name: text\" lines) or .json")

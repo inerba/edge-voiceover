@@ -3,3 +3,4 @@ __pycache__/
 voiceover/
 *.wav
 *.mp4
+voice-preview/
